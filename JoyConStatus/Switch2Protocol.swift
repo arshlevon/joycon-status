@@ -6,14 +6,18 @@
 // command framing, the advertisement check and the handshake are SHARiT's.
 //
 // SHARiT's driver never reads the battery. The battery fields below come from the same
-// research notes (hid_reports.md, input report 0x05, which is the report this characteristic
-// streams): battery voltage in mV at 0x1F, a charge-state byte at 0x21 ("changes when USB power
-// source connected ... settle[s] on 0x34. 0x20 when fully charged"), and an unlabelled
-// "Battery Current?" field at 0x22. There is no percentage field: the level is estimated from
-// the voltage.
+// research notes (ndeadly hid_reports.md) and were checked on hardware on 2026-12-04:
 //
-// Over USB (the Mac build) the same report arrives through HID with its report id 0x05 in front,
-// so after dropping that byte the layout is identical. See USBJoyConLink.swift.
+// - Nintendo's default input report (0x07 on the left Joy-Con, 0x08 on the right) has a
+//   "Power Info" byte at offset 1: bit 0 external power, bit 1 charging, bits 2-5 the battery
+//   level 0-9. This is the Joy-Con's own reading, and the one the app shows. Over Bluetooth it
+//   comes on its own characteristic (handle 0x000E), next to report 0x05.
+// - Input report 0x05 (SHARiT's report) has the battery voltage in mV at 0x1F, a charge-state
+//   code at 0x21 and an unlabelled "Battery Current?" field at 0x22. These are shown in Help only:
+//   a voltage curve read 15-25 % on Joy-Cons that reported level 8 of 9 and were nearly full.
+//
+// Over USB (the Mac build) reports arrive through HID with the report id in front, so every
+// offset is one byte later. See USBJoyConLink.swift.
 
 import CoreBluetooth
 import Foundation
@@ -28,6 +32,24 @@ enum Switch2 {
         case pro = 0x2069
         case gameCube = 0x2073
 
+        /// Nintendo's default input report id, which carries the Power Info byte.
+        var statusReportID: UInt8 {
+            switch self {
+            case .joyConL: 0x07
+            case .joyConR: 0x08
+            case .pro: 0x09
+            case .gameCube: 0x0A
+            }
+        }
+
+        var statusReportUUID: CBUUID? {
+            switch self {
+            case .joyConL: Switch2.leftStatusReportUUID
+            case .joyConR: Switch2.rightStatusReportUUID
+            case .pro, .gameCube: nil
+            }
+        }
+
         var name: String {
             switch self {
             case .joyConL: "Joy-Con 2 (L)"
@@ -39,7 +61,11 @@ enum Switch2 {
     }
 
     // GATT characteristics.
+    /// Input report 0x05 (handle 0x000A).
     static let inputReportUUID = CBUUID(string: "AB7DE9BE-89FE-49AD-828F-118F09DF7FD2")
+    /// Nintendo's default input report (handle 0x000E): 0x07 on the left Joy-Con, 0x08 on the right.
+    static let leftStatusReportUUID = CBUUID(string: "CC1BBBB5-7354-4D32-A716-A81CB241A32A")
+    static let rightStatusReportUUID = CBUUID(string: "D5A9E01E-2FFC-4CCA-B20C-8B67142BF442")
     static let commandWriteUUID = CBUUID(string: "649D4AC9-8EB7-4E6C-AF44-1EA54FE5F005")
     static let commandResponseUUID = CBUUID(string: "C765A961-D9D8-4D36-A20A-5315B111836A")
 
@@ -75,19 +101,14 @@ enum Switch2 {
 }
 
 /// What a Joy-Con says about its power supply.
-///
-/// The research notes call 0x20 "fully charged", but on 2026-12-04 two Joy-Cons on a USB adapter
-/// went from 0x34 to 0x20 at 3.70 V (about 14 %), with the voltage falling: 0x20 means external
-/// power without charging, whether because the battery is full or because the supply stopped.
-/// (Read as bits: 0x20 external power, 0x14 charging.) Fullness comes from the voltage instead.
 enum PowerSource: Equatable {
-    /// Charge-state byte 0x00: running on its battery.
     case battery
-    /// 0x34 seen, and any other non-zero value except 0x20: on external power and charging.
     case charging
-    /// 0x20: on external power but not charging.
+    /// On external power but not charging.
     case pluggedIn
 
+    /// From report 0x05's charge-state code, used only until a Power Info byte arrives. Seen:
+    /// 0x00 on battery, 0x34 while charging, 0x20 otherwise.
     init(chargeState: UInt8) {
         switch chargeState {
         case 0x00: self = .battery
@@ -95,6 +116,23 @@ enum PowerSource: Equatable {
         default: self = .charging
         }
     }
+}
+
+/// The Power Info byte of Nintendo's default input report (0x07/0x08, offset 1).
+struct PowerInfo: Equatable {
+    let raw: UInt8
+
+    var hasExternalPower: Bool { raw & 0x01 != 0 }
+    var isCharging: Bool { raw & 0x02 != 0 }
+    /// The Joy-Con's battery level, 0 (empty) to 9 (full).
+    var level: Int { min(Int((raw >> 2) & 0x0F), 9) }
+
+    var power: PowerSource {
+        isCharging ? .charging : hasExternalPower ? .pluggedIn : .battery
+    }
+
+    /// The level as a percentage in steps of 10 (level 8 of 9 shows as 90 %).
+    var percent: Int { Int((Double(level) / 9 * 10).rounded()) * 10 }
 }
 
 /// The battery fields of one input report.
@@ -109,9 +147,6 @@ struct PowerReading: Equatable {
 
     var power: PowerSource { PowerSource(chargeState: chargeState) }
 
-    /// A plausible single-cell lithium-ion voltage; anything else means the field is not there.
-    var hasPlausibleVoltage: Bool { (2_800...4_600).contains(millivolts) }
-
     init?(report: Data) {
         let p = [UInt8](report)
         guard p.count >= Switch2.minimumReportLength else { return nil }
@@ -121,52 +156,44 @@ struct PowerReading: Equatable {
     }
 }
 
-/// Battery level from voltage. The Joy-Con does not report a percentage over Bluetooth, so this
-/// is an estimate from a typical lithium-ion resting-voltage curve (4.20 V full, 3.27 V empty).
-enum BatteryEstimate {
-    private static let curve: [(millivolts: Double, percent: Double)] = [
-        (4200, 100), (4150, 95), (4110, 90), (4080, 85), (4020, 80), (3980, 75), (3950, 70),
-        (3910, 65), (3870, 60), (3850, 55), (3840, 50), (3820, 45), (3800, 40), (3790, 35),
-        (3770, 30), (3750, 25), (3730, 20), (3710, 15), (3690, 10), (3610, 5), (3270, 0),
-    ]
-
-    static func percent(millivolts mv: Double) -> Double {
-        guard let first = curve.first, let last = curve.last else { return 0 }
-        if mv >= first.millivolts { return 100 }
-        if mv <= last.millivolts { return 0 }
-        for (hi, lo) in zip(curve, curve.dropFirst()) where mv >= lo.millivolts {
-            let t = (mv - lo.millivolts) / (hi.millivolts - lo.millivolts)
-            return lo.percent + t * (hi.percent - lo.percent)
-        }
-        return 0
-    }
-}
-
-/// The battery readings of a stream of input reports, with the voltage smoothed over a few
-/// seconds (reports arrive at 30-250 Hz and the voltage jitters). Used for Bluetooth and USB.
+/// The battery readings of a Joy-Con: its Power Info byte, and report 0x05's voltage (smoothed
+/// over a few seconds, since it jitters) and charge-state code. Used for Bluetooth and USB.
 struct PowerFilter {
+    private(set) var powerInfo: PowerInfo?
     private(set) var latestReading: PowerReading?
     private(set) var smoothedMillivolts: Double?
-    private var lastSampleTime: TimeInterval = 0
+    private var lastVoltageTime: TimeInterval = 0
 
-    /// Adds one input report in the Bluetooth layout (over USB, without its report id byte).
+    /// Adds the Power Info byte of a default input report (0x07/0x08).
+    mutating func add(powerInfo raw: UInt8) {
+        powerInfo = PowerInfo(raw: raw)
+    }
+
+    /// Adds one input report 0x05 in the Bluetooth layout (over USB, without its report id byte).
     mutating func add(report: Data, at now: TimeInterval) {
-        let previous = lastSampleTime
-        lastSampleTime = now
         guard let reading = PowerReading(report: report) else { return }
-
-        if reading.hasPlausibleVoltage {
-            let mv = Double(reading.millivolts)
-            if let smoothed = smoothedMillivolts, previous > 0 {
-                // Exponential smoothing with a 3 s time constant.
-                let dt = max(0, min(now - previous, 1))
-                let alpha = 1 - exp(-dt / 3)
-                smoothedMillivolts = smoothed + (mv - smoothed) * alpha
-            } else {
-                smoothedMillivolts = mv
-            }
-        }
         latestReading = reading
+        add(millivolts: reading.millivolts, at: now)
+    }
+
+    /// Adds a voltage read some other way (the Mac asks for it with command 0x0B).
+    mutating func add(millivolts: Int, at now: TimeInterval) {
+        guard (2_800...4_600).contains(millivolts) else { return }
+        let mv = Double(millivolts)
+        if let smoothed = smoothedMillivolts, lastVoltageTime > 0 {
+            // Exponential smoothing with a 3 s time constant.
+            let dt = max(0, min(now - lastVoltageTime, 1))
+            let alpha = 1 - exp(-dt / 3)
+            smoothedMillivolts = smoothed + (mv - smoothed) * alpha
+        } else {
+            smoothedMillivolts = mv
+        }
+        lastVoltageTime = now
+    }
+
+    /// The Joy-Con's own state if a Power Info byte has arrived, else report 0x05's.
+    var power: PowerSource? {
+        powerInfo?.power ?? latestReading?.power
     }
 }
 

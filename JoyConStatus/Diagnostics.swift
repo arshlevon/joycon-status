@@ -16,6 +16,11 @@ import GameController
 
 enum Diagnostics {
     static let enabled = ProcessInfo.processInfo.arguments.contains("-JoyConDiagnostics")
+    /// With `-JoyConReportSwitchTest` as well: once a Joy-Con streams its default report, switch
+    /// it to report 0x05 and back, twice (8 s apart), logging how long each switch takes. A check
+    /// for SHARiT, which reads 0x05 and would switch to the default report only now and then.
+    static let switchTest = enabled
+        && ProcessInfo.processInfo.arguments.contains("-JoyConReportSwitchTest")
 
     @MainActor private static var seenAdverts = Set<String>()
 

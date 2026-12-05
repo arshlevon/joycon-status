@@ -1,30 +1,12 @@
 // Reads a Switch 2 Joy-Con's battery over USB on the Mac.
 // 1. Opens the vendor bulk interface (interface 1) and sends SDL's USB start sequence
 //    (SDL_hidapi_switch2.c, HIDAPI_DriverSwitch2_InitUSB).
-// 2. Reads HID input report 0x05 and decodes the battery fields. Over USB the report id is byte 0,
+// 2. Reads HID input report 0x05 and prints its raw battery fields (the Joy-Con's own level is in
+//    report 0x07/0x08 instead; see the README). Over USB the report id is byte 0,
 //    so every field sits one byte later than over Bluetooth: voltage u16 LE at 0x20, charge byte 0x22.
 #import <Foundation/Foundation.h>
 #import <IOKit/hid/IOHIDManager.h>
 #import <IOUSBHost/IOUSBHost.h>
-
-static const double kCurve[][2] = {
-    {4200, 100}, {4150, 95}, {4110, 90}, {4080, 85}, {4020, 80}, {3980, 75}, {3950, 70},
-    {3910, 65}, {3870, 60}, {3850, 55}, {3840, 50}, {3820, 45}, {3800, 40}, {3790, 35},
-    {3770, 30}, {3750, 25}, {3730, 20}, {3710, 15}, {3690, 10}, {3610, 5}, {3270, 0},
-};
-
-static double Percent(double mv) {
-    const int n = sizeof(kCurve) / sizeof(kCurve[0]);
-    if (mv >= kCurve[0][0]) return 100;
-    if (mv <= kCurve[n - 1][0]) return 0;
-    for (int i = 0; i + 1 < n; i++) {
-        if (mv >= kCurve[i + 1][0]) {
-            double t = (mv - kCurve[i + 1][0]) / (kCurve[i][0] - kCurve[i + 1][0]);
-            return kCurve[i + 1][1] + t * (kCurve[i][1] - kCurve[i + 1][1]);
-        }
-    }
-    return 0;
-}
 
 static NSString *Hex(const uint8_t *b, size_t n) {
     NSMutableString *s = [NSMutableString string];
@@ -159,8 +141,8 @@ int main(int argc, const char **argv) {
                 const uint8_t *b = s.last.bytes;
                 if (s.last.length < 0x24) { printf("%s: %ld reports, none long enough\n", s.name.UTF8String, (long)s.count); continue; }
                 int mv = b[0x20] | (b[0x21] << 8);
-                printf("%s: %ld reports  %d mV ≈ %.0f%%  charge byte 0x%02x  0x23=0x%02x\n",
-                       s.name.UTF8String, (long)s.count, mv, Percent(mv), b[0x22], b[0x23]);
+                printf("%s: %ld reports  %d mV  charge byte 0x%02x  0x23=0x%02x\n",
+                       s.name.UTF8String, (long)s.count, mv, b[0x22], b[0x23]);
             }
         }
     }

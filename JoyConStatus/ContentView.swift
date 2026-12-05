@@ -102,7 +102,7 @@ struct ContentView: View {
                     JoyConCard(status: monitor.left)
                     JoyConCard(status: monitor.right)
                 }
-                Text("Battery level is estimated from each Joy-Con's battery voltage, because a Joy-Con doesn't report a percentage. The estimate reads high while charging.")
+                Text("Each Joy-Con reports its battery level in 10 steps, so the level is shown to the nearest 10%.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)

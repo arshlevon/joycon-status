@@ -28,7 +28,7 @@ struct HelpView: View {
                 }
 
                 Section {
-                    Text("Each Joy-Con sends its battery voltage and a charge-state value many times a second. The level shown is estimated from the voltage and rounded to 5%. “Charging” means the Joy-Con reports it is charging. “Plugged In, Not Charging” means it has external power but isn't charging; with a nearly full battery that shows as “Charged”.")
+                    Text("Each Joy-Con reports its battery level, from 0 to 9, and whether it has external power and is charging, many times a second. The level is shown as a percentage to the nearest 10%. “Plugged In, Not Charging” means it has external power but isn't charging; with a full battery that shows as “Charged”.")
                 } header: {
                     Text("About the Readings")
                 }
@@ -69,16 +69,16 @@ struct HelpView: View {
     @ViewBuilder
     private func readings(for status: JoyConStatus) -> some View {
         if status.link == .connected {
+            LabeledContent("Battery level") {
+                Text(status.level.map { "\($0) of 9" } ?? "—")
+                    .monospacedDigit()
+            }
+            LabeledContent("Power info") {
+                Text(status.powerInfoRaw.map { String(format: "0x%02X", $0) } ?? "—")
+                    .monospacedDigit()
+            }
             LabeledContent("Battery voltage") {
                 Text(status.millivolts.map { "\($0) mV" } ?? "—")
-                    .monospacedDigit()
-            }
-            LabeledContent("Charge state") {
-                Text(status.chargeStateRaw.map { String(format: "0x%02X", $0) } ?? "—")
-                    .monospacedDigit()
-            }
-            LabeledContent("Current (raw)") {
-                Text(status.currentRaw.map { "\($0)" } ?? "—")
                     .monospacedDigit()
             }
         } else {

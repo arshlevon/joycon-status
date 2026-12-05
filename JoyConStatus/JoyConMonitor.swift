@@ -32,14 +32,15 @@ struct JoyConStatus: Equatable {
 
     let side: JoyConSide
     var link: Link = .notConnected
-    /// Smoothed battery voltage, rounded to 10 mV.
-    var millivolts: Int?
-    /// Estimated battery level, in steps of 5 %.
+    /// The Joy-Con's own battery level, 0-9.
+    var level: Int?
+    /// That level as a percentage, in steps of 10 %.
     var percent: Int?
     var power: PowerSource?
     /// Raw values for the Help sheet's readings.
-    var chargeStateRaw: UInt8?
-    var currentRaw: Int16?
+    var powerInfoRaw: UInt8?
+    /// Smoothed battery voltage, rounded to 10 mV.
+    var millivolts: Int?
 }
 
 @MainActor
@@ -86,13 +87,13 @@ final class JoyConMonitor: NSObject {
     func start() {
         if layoutSample {
             bluetooth = .on
-            left = JoyConStatus(side: .left, link: .connected, millivolts: 3_870, percent: 60,
-                                power: .charging, chargeStateRaw: 0x34, currentRaw: 120)
+            left = JoyConStatus(side: .left, link: .connected, level: 5, percent: 60,
+                                power: .charging, powerInfoRaw: 0x17, millivolts: 3_870)
             if ProcessInfo.processInfo.arguments.contains("-JoyConLayoutSampleOneMissing") {
                 right = JoyConStatus(side: .right)
             } else {
-                right = JoyConStatus(side: .right, link: .connected, millivolts: 3_720, percent: 15,
-                                     power: .battery, chargeStateRaw: 0x00, currentRaw: -40)
+                right = JoyConStatus(side: .right, link: .connected, level: 1, percent: 10,
+                                     power: .battery, powerInfoRaw: 0x04, millivolts: 3_620)
             }
             return
         }
@@ -160,6 +161,7 @@ final class JoyConMonitor: NSObject {
     /// Forgets a side's link (after a disconnect or a failure) and looks for one again.
     private func drop(_ side: JoyConSide, reason: String) {
         guard let link = links.removeValue(forKey: side) else { return }
+        NSLog("Joy-Con Status: dropped %@: %@", link.model.name, reason)
         link.close()
         central?.cancelPeripheralConnection(link.peripheral)
         publish(side, force: true)
@@ -191,7 +193,7 @@ final class JoyConMonitor: NSObject {
         for side in JoyConSide.allCases {
             guard let link = links[side] else { continue }
             // Reports stream continuously; two silent seconds means the link is gone.
-            if link.isStreaming, now - link.lastReportTime > 2 {
+            if link.isStreaming, !link.isSwitchTesting, now - link.lastReportTime > 2 {
                 drop(side, reason: "reports stopped")
                 continue
             }
@@ -209,14 +211,16 @@ final class JoyConMonitor: NSObject {
         var new = JoyConStatus(side: side)
         if let link = source(side) {
             new.link = link.isStreaming ? .connected : .connecting
-            if link.isStreaming, let reading = link.power.latestReading {
-                new.power = reading.power
-                new.chargeStateRaw = reading.chargeState
-                new.currentRaw = reading.currentRaw
-                if let mv = link.power.smoothedMillivolts {
+            if link.isStreaming {
+                let power = link.power
+                new.power = power.power
+                if let info = power.powerInfo {
+                    new.level = info.level
+                    new.percent = info.percent
+                    new.powerInfoRaw = info.raw
+                }
+                if let mv = power.smoothedMillivolts {
                     new.millivolts = Int((mv / 10).rounded()) * 10
-                    new.percent = displayedPercent(millivolts: mv, power: reading.power,
-                                                   shown: old.percent)
                 }
             }
         }
@@ -232,15 +236,6 @@ final class JoyConMonitor: NSObject {
         #else
         links[side]
         #endif
-    }
-
-    /// The estimate in steps of 5 %, held until it moves clearly away from what is shown.
-    private func displayedPercent(millivolts: Double, power: PowerSource, shown: Int?) -> Int {
-        let estimate = BatteryEstimate.percent(millivolts: millivolts)
-        if let shown, abs(estimate - Double(shown)) < 3.5 {
-            return shown
-        }
-        return Int((estimate / 5).rounded()) * 5
     }
 }
 

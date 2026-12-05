@@ -87,12 +87,6 @@ struct JoyConCard: View {
                 .foregroundStyle(powerColor)
                 .contentTransition(.symbolEffect(.replace))
 
-            if let mv = status.millivolts {
-                Text("\(Double(mv) / 1000, format: .number.precision(.fractionLength(2))) V")
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 
@@ -138,9 +132,9 @@ struct JoyConCard: View {
         status.power == .charging
     }
 
-    /// On external power, not charging, and the voltage says the battery is nearly full.
+    /// On external power, not charging, and the Joy-Con says its battery is full.
     private var isCharged: Bool {
-        status.power == .pluggedIn && (status.percent ?? 0) >= 95
+        status.power == .pluggedIn && status.level == 9
     }
 
     /// As in the system battery widget: green on power, red when low, neutral otherwise.
