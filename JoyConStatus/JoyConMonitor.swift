@@ -66,6 +66,8 @@ final class JoyConMonitor: NSObject {
 
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var links: [JoyConSide: JoyConLink] = [:]
+    /// When each side's current connect attempt began, for the log.
+    @ObservationIgnored private var connectStart: [JoyConSide: CFAbsoluteTime] = [:]
     @ObservationIgnored private var tick: DispatchSourceTimer?
     private var active = false
     @ObservationIgnored private var diagnosticsStarted = false
@@ -145,7 +147,10 @@ final class JoyConMonitor: NSObject {
 
     private func updateScanning() {
         guard let central, central.state == .poweredOn else { return }
+        // No scan while a connect is pending, as in SHARiT's driver: the first connect after a
+        // button press often hung for the full timeout while the scan ran.
         let wanted = active && JoyConSide.allCases.contains { links[$0] == nil }
+            && links.values.allSatisfy(\.isConnected)
         if wanted, !central.isScanning {
             central.scanForPeripherals(withServices: nil,
                                        options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
@@ -280,6 +285,7 @@ extension JoyConMonitor: @preconcurrency CBCentralManagerDelegate {
 
         NSLog("Joy-Con Status: found %@ (RSSI %@), connecting", model.name, RSSI)
         let link = JoyConLink(peripheral: peripheral, model: model)
+        connectStart[side] = CFAbsoluteTimeGetCurrent()
         link.onUpdate = { [weak self] in self?.publish(side, force: false) }
         link.onFailure = { [weak self, weak link] reason in
             guard let self, let link, self.links[side] === link else { return }
@@ -290,8 +296,10 @@ extension JoyConMonitor: @preconcurrency CBCentralManagerDelegate {
         publish(side, force: true)
         updateScanning()
 
-        // A connect attempt can hang: give up after 10 s and scan again.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self, weak link] in
+        // A connect attempt can hang. A good one takes well under a second, so give up after
+        // 3 s and scan again: the Joy-Con is usually still advertising and connects on the next
+        // try, where a 10 s wait outlasted its advertising and needed another button press.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak link] in
             MainActor.assumeIsolated {
                 guard let self, let link, self.links[side] === link, !link.isConnected else { return }
                 self.drop(side, reason: "connect timed out")
@@ -300,8 +308,11 @@ extension JoyConMonitor: @preconcurrency CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        guard let side = side(of: peripheral) else { return }
-        links[side]?.didConnect()
+        guard let side = side(of: peripheral), let link = links[side] else { return }
+        let elapsed = connectStart[side].map { (CFAbsoluteTimeGetCurrent() - $0) * 1000 } ?? -1
+        NSLog("Joy-Con Status: connected %@ after %.0f ms", link.model.name, elapsed)
+        link.didConnect()
+        updateScanning()
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral,
