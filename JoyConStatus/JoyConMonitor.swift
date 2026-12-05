@@ -1,5 +1,5 @@
 // Finds Switch 2 Joy-Cons, keeps one link per side and publishes their state.
-// On the iPad: over Bluetooth LE. Discovery and connection follow SHARiT's driver; unlike it,
+// On the iPad: over Bluetooth LE. Discovery and connection follow -=S=-'s driver; unlike it,
 // this keeps a left and a right Joy-Con connected at the same time.
 // On the Mac: over USB only (USBJoyConLink.swift), so the Mac never takes a Joy-Con's Bluetooth
 // link from the iPad or a console.
@@ -126,7 +126,7 @@ final class JoyConMonitor: NSObject {
         #endif
     }
 
-    /// Lets go of the Joy-Cons while the app is in the background, so another app (SHARiT, a
+    /// Lets go of the Joy-Cons while the app is in the background, so another app (-=S=-, a
     /// console) can have them.
     func stop() {
         guard active else { return }
@@ -147,7 +147,7 @@ final class JoyConMonitor: NSObject {
 
     private func updateScanning() {
         guard let central, central.state == .poweredOn else { return }
-        // No scan while a connect is pending, as in SHARiT's driver: the first connect after a
+        // No scan while a connect is pending, as in -=S=-'s driver: the first connect after a
         // button press often hung for the full timeout while the scan ran.
         let wanted = active && JoyConSide.allCases.contains { links[$0] == nil }
             && links.values.allSatisfy(\.isConnected)

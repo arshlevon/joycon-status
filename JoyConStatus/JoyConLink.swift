@@ -1,7 +1,7 @@
 // One connected Switch 2 controller: GATT discovery, the command handshake, the keep-alive and
-// the input reports. A port of SHARiT's GHOSTSwitch2Driver, split out so that several
-// controllers (both Joy-Cons) can be connected at once. SHARiT's stick calibration reads are left
-// out: this app only reads the battery fields. Unlike SHARiT it subscribes to Nintendo's default
+// the input reports. A port of the Switch 2 driver in -=S=- (Blender for iPad), split out so that
+// several controllers (both Joy-Cons) can be connected at once. -=S=-'s stick calibration reads are
+// left out: this app only reads the battery fields. Unlike -=S=- it subscribes to Nintendo's default
 // input report (0x07/0x08), which has the Joy-Con's own battery level, instead of report 0x05:
 // a Joy-Con streams one report characteristic at a time, and enabling the second one stops the
 // first (seen on 2026-12-04). The voltage, which only 0x05 has, is asked for every 30 s with
@@ -145,7 +145,7 @@ final class JoyConLink: NSObject {
              reply: reply)
     }
 
-    /// Player LEDs, the feature mask, then input reports (SHARiT's order, without calibration).
+    /// Player LEDs, the feature mask, then input reports (-=S=-'s order, without calibration).
     private func runHandshake() {
         sendPlayerLEDs { [weak self] _ in
             self?.enableFeaturesThenInput()

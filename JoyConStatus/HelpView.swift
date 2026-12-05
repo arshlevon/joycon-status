@@ -22,7 +22,7 @@ struct HelpView: View {
                           systemImage: "hand.tap")
                     Label("To pair a new one, hold the small sync button on its rail until the player lights sweep.",
                           systemImage: "dot.radiowaves.left.and.right")
-                    Label("A Joy-Con talks to one device at a time. If a console or another app such as SHARiT has it, close that first.",
+                    Label("A Joy-Con talks to one device at a time. If a console or another app has it, close that first.",
                           systemImage: "arrow.left.arrow.right")
                     #endif
                 }

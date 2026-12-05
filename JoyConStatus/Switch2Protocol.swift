@@ -1,18 +1,18 @@
 // Nintendo Switch 2 controller protocol over Bluetooth LE.
 //
-// Ported from SHARiT's GHOST_Switch2ControllerIOS.mm (intern/ghost in ~/Developer/blender-ios-5.3),
+// Ported from GHOST_Switch2ControllerIOS.mm in -=S=- (Blender for iPad, intern/ghost/intern),
 // which was written from the community's protocol notes: ndeadly/switch2_controller_research,
 // trevlars/switch2-controllers-linux and Peterksharma/switch2mac. The GATT UUIDs, the "0x91"
-// command framing, the advertisement check and the handshake are SHARiT's.
+// command framing, the advertisement check and the handshake are -=S=-'s.
 //
-// SHARiT's driver never reads the battery. The battery fields below come from the same
+// -=S=-'s driver never reads the battery. The battery fields below come from the same
 // research notes (ndeadly hid_reports.md) and were checked on hardware on 2026-12-04:
 //
 // - Nintendo's default input report (0x07 on the left Joy-Con, 0x08 on the right) has a
 //   "Power Info" byte at offset 1: bit 0 external power, bit 1 charging, bits 2-5 the battery
 //   level 0-9. This is the Joy-Con's own reading, and the one the app shows. Over Bluetooth it
 //   comes on its own characteristic (handle 0x000E), next to report 0x05.
-// - Input report 0x05 (SHARiT's report) has the battery voltage in mV at 0x1F, a charge-state
+// - Input report 0x05 (-=S=-'s report) has the battery voltage in mV at 0x1F, a charge-state
 //   code at 0x21 and an unlabelled "Battery Current?" field at 0x22. These are shown in Help only:
 //   a voltage curve read 15-25 % on Joy-Cons that reported level 8 of 9 and were nearly full.
 //
@@ -76,11 +76,11 @@ enum Switch2 {
     static let subFeatureInit: UInt8 = 0x02
     static let subFeatureEnable: UInt8 = 0x04
 
-    /// SHARiT's feature mask, known to stream on every model: buttons + sticks (0x03), motion
+    /// -=S=-'s feature mask, known to stream on every model: buttons + sticks (0x03), motion
     /// (0x04), battery current (0x20), magnetometer (0x80).
     static let featureFlags: UInt8 = 0xA7
 
-    /// Input reports shorter than this are ignored (as in SHARiT).
+    /// Input reports shorter than this are ignored (as in -=S=-).
     static let minimumReportLength = 0x3C
 
     /// The model a Nintendo advertisement announces, or nil for anything else.

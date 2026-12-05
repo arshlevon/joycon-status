@@ -4,7 +4,7 @@
 // vendor bulk interface (interface 1) that takes the same 0x91 commands as the Bluetooth command
 // characteristic, with byte 2 = 0x00 (USB). Nothing streams until the start sequence goes to the
 // bulk interface. The sequence is SDL3's (SDL_hidapi_switch2.c, HIDAPI_DriverSwitch2_InitUSB),
-// the code SHARiT builds as a dependency, except that it selects Nintendo's default report
+// the code -=S=- builds as a dependency, except that it selects Nintendo's default report
 // (0x07 left, 0x08 right) instead of 0x05: its Power Info byte (byte 2 here, after the report id)
 // has the Joy-Con's own battery level. The voltage, which that report lacks, is asked for every
 // 30 s with command 0x0B/0x03 (for Help). Commands 0x0B/0x06 and 0x0B/0x07 stop the reports:
