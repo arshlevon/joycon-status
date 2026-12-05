@@ -51,7 +51,7 @@ struct HelpView: View {
                     }
                 }
                 #else
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) {
                         dismiss()
                     }

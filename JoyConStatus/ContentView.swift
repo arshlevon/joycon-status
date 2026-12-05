@@ -2,12 +2,14 @@ import SwiftUI
 
 struct ContentView: View {
     let monitor: JoyConMonitor
+    /// Also set by the Help menu command (JoyConStatusApp).
+    @Binding var showingHelp: Bool
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
-    @State private var showingHelp = false
 
     var body: some View {
         NavigationStack {
@@ -15,7 +17,7 @@ struct ContentView: View {
                 .navigationTitle("Joy-Con")
                 .toolbar {
                     ToolbarItem(placement: helpPlacement) {
-                        Button("Help", systemImage: "questionmark.circle") {
+                        Button("Help", systemImage: "questionmark") {
                             showingHelp = true
                         }
                     }
@@ -91,7 +93,7 @@ struct ContentView: View {
     }
 
     private var cards: some View {
-        let layout = isCompact
+        let layout = isCompact || dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 20))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
         return ScrollView {

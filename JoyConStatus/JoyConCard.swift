@@ -4,6 +4,9 @@ import SwiftUI
 struct JoyConCard: View {
     let status: JoyConStatus
 
+    @ScaledMetric(relativeTo: .largeTitle) private var percentSize: CGFloat = 64
+    @ScaledMetric(relativeTo: .largeTitle) private var batterySymbolSize: CGFloat = 34
+
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             header
@@ -64,11 +67,11 @@ struct JoyConCard: View {
                         Text("—")
                     }
                 }
-                .font(.system(size: 64, weight: .semibold, design: .rounded))
+                .font(.system(size: percentSize, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 Spacer()
                 Image(systemName: batterySymbol)
-                    .font(.system(size: 34))
+                    .font(.system(size: batterySymbolSize))
                     .foregroundStyle(levelColor)
                     .contentTransition(.symbolEffect(.replace))
             }
@@ -140,11 +143,15 @@ struct JoyConCard: View {
         status.power == .pluggedIn && (status.percent ?? 0) >= 95
     }
 
+    /// As in the system battery widget: green on power, red when low, neutral otherwise.
     private var levelColor: Color {
-        if let percent = status.percent, percent <= 20, !isCharging {
+        if isCharging || isCharged {
+            return .green
+        }
+        if let percent = status.percent, percent <= 20 {
             return .red
         }
-        return .green
+        return .primary
     }
 
     private var batterySymbol: String {

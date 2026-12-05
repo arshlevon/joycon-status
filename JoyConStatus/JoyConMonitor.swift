@@ -67,6 +67,7 @@ final class JoyConMonitor: NSObject {
     @ObservationIgnored private var links: [JoyConSide: JoyConLink] = [:]
     @ObservationIgnored private var tick: DispatchSourceTimer?
     private var active = false
+    @ObservationIgnored private var diagnosticsStarted = false
     #if os(macOS)
     @ObservationIgnored private var usb: USBJoyConWatcher?
     #endif
@@ -112,6 +113,13 @@ final class JoyConMonitor: NSObject {
         }
         startTick()
         updateScanning()
+        if Diagnostics.enabled {
+            Diagnostics.logUSBDevices()
+            if !diagnosticsStarted {
+                diagnosticsStarted = true
+                Diagnostics.startGameControllerLog()
+            }
+        }
         #endif
     }
 
@@ -263,6 +271,10 @@ extension JoyConMonitor: @preconcurrency CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber)
     {
+        if Diagnostics.enabled, let data = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
+            Diagnostics.advert(peripheral, manufacturer: data, rssi: RSSI,
+                               accepted: Switch2.model(fromManufacturerData: data) != nil)
+        }
         guard active,
               let manufacturer = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data,
               let model = Switch2.model(fromManufacturerData: manufacturer),

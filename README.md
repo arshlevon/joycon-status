@@ -73,6 +73,16 @@ The simulator has no Bluetooth. Debug builds launched with `-JoyConLayoutSample`
 `-JoyConLayoutSampleOneMissing` for the not-connected card) show made-up readings for checking the
 layout. Release builds don't have this.
 
+## Diagnostics on the iPad
+
+Launched with `-JoyConDiagnostics` (Release builds too), the app logs every Bluetooth advertisement
+with Nintendo's company id (including ones its filter ignores), the USB devices iPadOS lets an app
+see in the IORegistry, and what the GameController framework reports. Read the log from the Mac:
+
+```bash
+xcrun devicectl device process launch --device <device-udid> --terminate-existing --console -e '{"OS_ACTIVITY_DT_MODE":"YES"}' -- com.y5n465vuqg.joyconstatus -JoyConDiagnostics
+```
+
 `tools/make_icon.swift` draws the app icon.
 
 ## Reading the battery over USB on the Mac
