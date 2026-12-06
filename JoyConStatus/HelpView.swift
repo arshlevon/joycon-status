@@ -38,6 +38,12 @@ struct HelpView: View {
                         readings(for: monitor.status(side))
                     }
                 }
+
+                Section {
+                } footer: {
+                    MakerMark()
+                        .padding(.top, 8)
+                }
             }
             .navigationTitle("Help")
             #if os(iOS)

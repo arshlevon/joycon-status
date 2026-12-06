@@ -1,6 +1,13 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/arshlevon-logo-white.svg">
+    <img src="docs/arshlevon-logo.svg" alt="arshlevon" height="56">
+  </picture>
+</p>
+
 # Joy-Con Status
 
-Battery level and charging for Nintendo Switch 2 Joy-Cons, on iPad and Mac.
+Battery level and charging for Nintendo Switch 2 Joy-Cons, on iPad and Mac. An arshlevon app.
 
 For each Joy-Con, left and right, the app shows whether it is connected, its battery level and
 whether it is charging, and updates live as Joy-Cons connect, disconnect, or start or stop
@@ -116,8 +123,8 @@ clang -fobjc-arc tools/usb_battery_mac.m -framework Foundation -framework IOKit 
 ## Credits
 
 - The Bluetooth driver is a Swift port of the Switch 2 driver in
-  <img src="docs/s-mark.svg" alt="S" title="-=S=-" height="18">, a port of Blender to the iPad: GATT UUIDs, the 0x91 command framing, the advertisement check, the handshake and the
-  player-LED keep-alive.
+  [-=S=-](https://github.com/arshlevon/-S-), a port of Blender to the iPad: GATT UUIDs, the 0x91 command framing, the advertisement check, the
+  handshake and the player-LED keep-alive.
 - Protocol research: [ndeadly/switch2_controller_research](https://github.com/ndeadly/switch2_controller_research)
   (`hid_reports.md`, `commands.md`),
   [trevlars/switch2-controllers-linux](https://github.com/trevlars/switch2-controllers-linux) and
@@ -125,6 +132,8 @@ clang -fobjc-arc tools/usb_battery_mac.m -framework Foundation -framework IOKit 
 - The USB start sequence follows SDL3's Switch 2 driver (`SDL_hidapi_switch2.c`).
 
 ## License
+
+Copyright © 2026 arshlevon.
 
 Joy-Con Status is free software: you can redistribute it and/or modify it under the terms of the
 GNU General Public License as published by the Free Software Foundation, either version 3 of the
