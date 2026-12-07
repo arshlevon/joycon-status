@@ -168,7 +168,7 @@ clang -fobjc-arc tools/usb_battery_mac.m -framework Foundation -framework IOKit 
 
 Copyright © 2026 arshlevon.
 
-Joy-Con Status is free software: you can redistribute it and/or modify it under the terms of the
+Joy-Con Status is open-source software: you can redistribute it and/or modify it under the terms of the
 GNU General Public License as published by the Free Software Foundation, either version 3 of the
 License, or (at your option) any later version. See [LICENSE](LICENSE).
 
