@@ -33,6 +33,12 @@ struct HelpView: View {
                     Text("About the Readings")
                 }
 
+                Section {
+                    Text("A connected Joy-Con's card shows the Joy-Con held upright, with its shoulder buttons above it and SL and SR on the rail beside it. Each button lights up while you press it. The stick's cap moves with the stick, and lights up when you press the stick in.")
+                } header: {
+                    Text("Buttons and Stick")
+                }
+
                 ForEach(JoyConSide.allCases, id: \.self) { side in
                     Section(side.title) {
                         readings(for: monitor.status(side))

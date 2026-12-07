@@ -6,9 +6,10 @@
 // bulk interface. The sequence is SDL3's (SDL_hidapi_switch2.c, HIDAPI_DriverSwitch2_InitUSB),
 // the code -=S=- builds as a dependency, except that it selects Nintendo's default report
 // (0x07 left, 0x08 right) instead of 0x05: its Power Info byte (byte 2 here, after the report id)
-// has the Joy-Con's own battery level. The voltage, which that report lacks, is asked for every
-// 30 s with command 0x0B/0x03 (for Help). Commands 0x0B/0x06 and 0x0B/0x07 stop the reports:
-// never send them.
+// has the Joy-Con's own battery level, next to its buttons and stick. The voltage, which that
+// report lacks, is asked for every 30 s with command 0x0B/0x03 (for Help). The stick calibration
+// is read once, after the first start, with the same memory read as over Bluetooth.
+// Commands 0x0B/0x06 and 0x0B/0x07 stop the reports: never send them.
 //
 // The bulk interface is opened only to send commands and closed straight after, and HID is read
 // without seizing the device, so other apps can still use the Joy-Con.
@@ -103,6 +104,10 @@ final class USBJoyConLink: JoyConReadings {
     var onUpdate: ((_ urgent: Bool) -> Void)?
 
     private(set) var power = PowerFilter()
+    private(set) var input = JoyConInput()
+    private let side: JoyConSide?
+    private var calibration = StickCalibration()
+    private var calibrationRead = false
     private(set) var lastReportTime: TimeInterval = 0
     var isStreaming: Bool {
         lastReportTime > 0 && CFAbsoluteTimeGetCurrent() - lastReportTime < 2
@@ -119,6 +124,7 @@ final class USBJoyConLink: JoyConReadings {
     init(device: IOHIDDevice, model: Switch2.Model) {
         self.device = device
         self.model = model
+        side = JoyConSide(model: model)
     }
 
     deinit {
@@ -156,10 +162,20 @@ final class USBJoyConLink: JoyConReadings {
         guard !closed, let id = report.first else { return }
         let now = CFAbsoluteTimeGetCurrent()
         let wasStreaming = isStreaming
+        // Without the report id, the reports have the Bluetooth layout.
+        let bytes = [UInt8](report.dropFirst())
         if id == model.statusReportID, report.count >= 3 {
             power.add(powerInfo: report[report.startIndex + 2])
+            if let side, let new = JoyConInput(defaultReport: bytes, side: side,
+                                               calibration: calibration)
+            {
+                input = new
+            }
         } else if id == 0x05 {
             power.add(report: report.dropFirst(), at: now)
+            if let side, let new = JoyConInput(report05: bytes, side: side, calibration: calibration) {
+                input = new
+            }
         } else {
             return
         }
@@ -179,6 +195,34 @@ final class USBJoyConLink: JoyConReadings {
             return command
         }
         run(commands, purpose: "starting") { _ in }
+        if !calibrationRead {
+            calibrationRead = true
+            readCalibration()
+        }
+    }
+
+    /// The user stick calibration if set, else the factory one (as over Bluetooth).
+    private func readCalibration() {
+        let length = Switch2.stickCalibrationLength
+        let reads = [Switch2.userStickCalibration, Switch2.factoryStickCalibration].map {
+            [Switch2.cmdMemory, 0x91, 0x00, Switch2.subMemoryRead, 0x00, 0x08, 0x00, 0x00]
+                + Switch2.memoryReadPayload($0, length: length)
+        }
+        run(reads, purpose: "reading the stick calibration of") { [weak self] replies in
+            guard let self, !self.closed else { return }
+            // Each reply: the 8-byte command header, then the memory read's own reply.
+            let calibrations = replies.map { reply -> StickCalibration? in
+                guard reply.count > 8,
+                      let block = Switch2.memoryReadData(Array(reply.dropFirst(8)), length: length)
+                else { return nil }
+                return StickCalibration(block: block)
+            }
+            let user = calibrations.first ?? nil
+            let factory = calibrations.count > 1 ? calibrations[1] : nil
+            if let found = user ?? factory { self.calibration = found }
+            NSLog("Joy-Con Status: %@ stick calibration (%@)", self.model.name,
+                  user != nil ? "user" : factory != nil ? "factory" : "defaults")
+        }
     }
 
     private func queryVoltage() {

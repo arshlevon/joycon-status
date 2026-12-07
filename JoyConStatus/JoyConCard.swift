@@ -1,29 +1,42 @@
 import SwiftUI
 
-/// One Joy-Con: connection, battery level and whether it is charging.
+/// One Joy-Con: connection, battery level and whether it is charging, and once it is connected,
+/// its buttons and stick, live.
 struct JoyConCard: View {
     let status: JoyConStatus
+    let monitor: JoyConMonitor
 
     @ScaledMetric(relativeTo: .largeTitle) private var percentSize: CGFloat = 64
     @ScaledMetric(relativeTo: .largeTitle) private var batterySymbolSize: CGFloat = 34
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            header
-            switch status.link {
-            case .connected:
-                battery
-            case .connecting:
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text(connectingText)
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                switch status.link {
+                case .connected:
+                    battery
+                case .connecting:
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text(connectingText)
+                            .foregroundStyle(.secondary)
+                    }
+                case .notConnected:
+                    Text(notConnectedHint)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            case .notConnected:
-                Text(notConnectedHint)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityText)
+
+            if status.link == .connected {
+                LiveJoyConDiagram(monitor: monitor, side: status.side)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .transition(.opacity)
             }
         }
         .padding(22)
@@ -31,8 +44,7 @@ struct JoyConCard: View {
         .background(Color.cardBackground,
                     in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
         .animation(.smooth, value: status)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
+        .accessibilityElement(children: .contain)
     }
 
     private var header: some View {
@@ -208,7 +220,7 @@ struct JoyConGlyph: View {
                                      bottomTrailingRadius: outer, topTrailingRadius: outer,
                                      style: .continuous)
         shape
-            .fill(color.gradient)
+            .fill(side.color.gradient)
             .opacity(lit ? 1 : 0.35)
             .overlay {
                 VStack {
@@ -221,12 +233,6 @@ struct JoyConGlyph: View {
                 .padding(.top, 11)
             }
             .accessibilityHidden(true)
-    }
-
-    private var color: Color {
-        side == .left
-            ? Color(red: 0.10, green: 0.72, blue: 0.95)
-            : Color(red: 1.00, green: 0.38, blue: 0.40)
     }
 }
 

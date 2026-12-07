@@ -14,7 +14,8 @@ struct JoyConStatusApp: App {
                 .frame(minWidth: 620, minHeight: 460)
                 .task { monitor.start() }
         }
-        .defaultSize(width: 760, height: 540)
+        // Tall enough for a connected Joy-Con's card with its buttons.
+        .defaultSize(width: 760, height: 780)
         .windowResizability(.contentMinSize)
         .onChange(of: scenePhase) { _, phase in phaseChanged(phase) }
         .commands { helpCommand }

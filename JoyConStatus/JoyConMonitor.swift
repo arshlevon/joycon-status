@@ -51,6 +51,10 @@ final class JoyConMonitor: NSObject {
     private(set) var bluetooth: BluetoothState = .starting
     private(set) var left = JoyConStatus(side: .left)
     private(set) var right = JoyConStatus(side: .right)
+    /// Buttons and sticks, apart from the status so that only the button view redraws as they
+    /// change (up to every report).
+    private(set) var leftInput = JoyConInput()
+    private(set) var rightInput = JoyConInput()
 
     var isSearching: Bool {
         #if os(macOS)
@@ -62,6 +66,10 @@ final class JoyConMonitor: NSObject {
 
     func status(_ side: JoyConSide) -> JoyConStatus {
         side == .left ? left : right
+    }
+
+    func input(_ side: JoyConSide) -> JoyConInput {
+        side == .left ? leftInput : rightInput
     }
 
     @ObservationIgnored private var central: CBCentralManager?
@@ -91,11 +99,13 @@ final class JoyConMonitor: NSObject {
             bluetooth = .on
             left = JoyConStatus(side: .left, link: .connected, level: 5, percent: 60,
                                 power: .charging, powerInfoRaw: 0x17, millivolts: 3_870)
+            leftInput = JoyConInput(buttons: [.zl, .up], stickX: 0.55, stickY: 0.45)
             if ProcessInfo.processInfo.arguments.contains("-JoyConLayoutSampleOneMissing") {
                 right = JoyConStatus(side: .right)
             } else {
                 right = JoyConStatus(side: .right, link: .connected, level: 1, percent: 10,
                                      power: .battery, powerInfoRaw: 0x04, millivolts: 3_620)
+                rightInput = JoyConInput(buttons: [.a, .r, .stick], stickX: -0.3, stickY: -0.7)
             }
             return
         }
@@ -212,9 +222,16 @@ final class JoyConMonitor: NSObject {
     /// Recomputes a side's status. Readings arrive at 30-250 Hz: between ticks only changes the
     /// user should see at once (connected, charging) are published.
     private func publish(_ side: JoyConSide, force: Bool) {
+        // Buttons and sticks go out with every report: they are only stored when they change.
+        let link = source(side)
+        let input = link.flatMap { $0.isStreaming ? $0.input : nil } ?? JoyConInput()
+        if input != self.input(side) {
+            if side == .left { leftInput = input } else { rightInput = input }
+        }
+
         let old = status(side)
         var new = JoyConStatus(side: side)
-        if let link = source(side) {
+        if let link {
             new.link = link.isStreaming ? .connected : .connecting
             if link.isStreaming {
                 let power = link.power

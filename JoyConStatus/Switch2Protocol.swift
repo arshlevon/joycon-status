@@ -16,6 +16,11 @@
 //   code at 0x21 and an unlabelled "Battery Current?" field at 0x22. These are shown in Help only:
 //   a voltage curve read 15-25 % on Joy-Cons that reported level 8 of 9 and were nearly full.
 //
+// The same default report has the buttons (2 bytes at offset 2) and the stick (3 bytes at
+// offset 5, two packed 12-bit values), so the live button view needs no other report. The stick
+// is calibrated with the Joy-Con's own calibration block, read from its memory at connect as
+// -=S=-'s driver does (command 0x02/0x04).
+//
 // Over USB (the Mac build) reports arrive through HID with the report id in front, so every
 // offset is one byte later. See USBJoyConLink.swift.
 
@@ -75,6 +80,29 @@ enum Switch2 {
     static let cmdFeature: UInt8 = 0x0C
     static let subFeatureInit: UInt8 = 0x02
     static let subFeatureEnable: UInt8 = 0x04
+    static let cmdMemory: UInt8 = 0x02
+    static let subMemoryRead: UInt8 = 0x04
+
+    /// Where a Joy-Con keeps its stick calibration (in the stick-1 slots, whichever hand it is
+    /// for). The user slot reads 0xFFFFFF until the stick has been recalibrated on a console.
+    static let userStickCalibration: UInt32 = 0x001F_C042
+    static let factoryStickCalibration: UInt32 = 0x0001_30A8
+    static let stickCalibrationLength: UInt8 = 0x0B
+
+    /// The payload of a memory read (command 0x02/0x04): length, 0x7E, two zero bytes, then the
+    /// address (u32 little-endian). The reply echoes the length at 0 and the address at 4-7; the
+    /// data follows from 8.
+    static func memoryReadPayload(_ address: UInt32, length: UInt8) -> [UInt8] {
+        [length, 0x7E, 0x00, 0x00,
+         UInt8(truncatingIfNeeded: address), UInt8(truncatingIfNeeded: address >> 8),
+         UInt8(truncatingIfNeeded: address >> 16), UInt8(truncatingIfNeeded: address >> 24)]
+    }
+
+    /// The data of a memory read reply (after the 8-byte command header), or nil.
+    static func memoryReadData(_ reply: [UInt8], length: UInt8) -> [UInt8]? {
+        guard reply.count >= 8 + Int(length), reply[0] == length else { return nil }
+        return Array(reply[8 ..< 8 + Int(length)])
+    }
 
     /// -=S=-'s feature mask, known to stream on every model: buttons + sticks (0x03), motion
     /// (0x04), battery current (0x20), magnetometer (0x80).
@@ -197,6 +225,145 @@ struct PowerFilter {
     }
 }
 
+/// The buttons of a Joy-Con 2, both sides in one set: each side reports only its own.
+struct JoyConButtons: OptionSet, Hashable {
+    let rawValue: UInt32
+
+    // Left Joy-Con.
+    static let up = JoyConButtons(rawValue: 1 << 0)
+    static let down = JoyConButtons(rawValue: 1 << 1)
+    static let left = JoyConButtons(rawValue: 1 << 2)
+    static let right = JoyConButtons(rawValue: 1 << 3)
+    static let minus = JoyConButtons(rawValue: 1 << 4)
+    static let capture = JoyConButtons(rawValue: 1 << 5)
+    static let l = JoyConButtons(rawValue: 1 << 6)
+    static let zl = JoyConButtons(rawValue: 1 << 7)
+    // Right Joy-Con.
+    static let a = JoyConButtons(rawValue: 1 << 8)
+    static let b = JoyConButtons(rawValue: 1 << 9)
+    static let x = JoyConButtons(rawValue: 1 << 10)
+    static let y = JoyConButtons(rawValue: 1 << 11)
+    static let plus = JoyConButtons(rawValue: 1 << 12)
+    static let home = JoyConButtons(rawValue: 1 << 13)
+    /// The C (GameChat) button under Home.
+    static let c = JoyConButtons(rawValue: 1 << 14)
+    static let r = JoyConButtons(rawValue: 1 << 15)
+    static let zr = JoyConButtons(rawValue: 1 << 16)
+    // Both: pressing the stick in, and the two buttons on the rail.
+    static let stick = JoyConButtons(rawValue: 1 << 17)
+    static let sl = JoyConButtons(rawValue: 1 << 18)
+    static let sr = JoyConButtons(rawValue: 1 << 19)
+
+    /// Sets each button whose bit is set in `byte`.
+    fileprivate mutating func add(_ byte: UInt8, _ bits: [(UInt8, JoyConButtons)]) {
+        for (mask, button) in bits where byte & mask != 0 {
+            insert(button)
+        }
+    }
+}
+
+/// A Joy-Con's stick calibration: the raw center, and how far the stick reaches above and below
+/// it on each axis. Read from the Joy-Con at connect; the defaults are -=S=-'s.
+struct StickCalibration: Equatable {
+    var center: (x: Double, y: Double) = (2048, 2048)
+    var reachMax: (x: Double, y: Double) = (1400, 1400)
+    var reachMin: (x: Double, y: Double) = (1400, 1400)
+
+    init() {}
+
+    /// From the 11-byte calibration block: center, reach above, reach below, each as two packed
+    /// 12-bit values. Nil for an unset (0xFFFFFF) or short block.
+    init?(block: [UInt8]) {
+        guard block.count >= 9, !(block[0] == 0xFF && block[1] == 0xFF && block[2] == 0xFF) else {
+            return nil
+        }
+        center = Self.raw(block, at: 0)
+        reachMax = Self.raw(block, at: 3)
+        reachMin = Self.raw(block, at: 6)
+    }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.center == b.center && a.reachMax == b.reachMax && a.reachMin == b.reachMin
+    }
+
+    /// Three bytes: two packed 12-bit values, X in the low bits.
+    static func raw(_ p: [UInt8], at i: Int) -> (x: Double, y: Double) {
+        let v = UInt32(p[i]) | (UInt32(p[i + 1]) << 8) | (UInt32(p[i + 2]) << 16)
+        return (Double(v & 0xFFF), Double(v >> 12))
+    }
+
+    /// The raw stick at `i` as -1...1 per axis, right and up positive.
+    func stick(_ p: [UInt8], at i: Int) -> (x: Double, y: Double) {
+        let raw = Self.raw(p, at: i)
+        func axis(_ value: Double, _ center: Double, _ above: Double, _ below: Double) -> Double {
+            let d = value - center
+            if d >= 0 { return above > 0 ? min(d / above, 1) : 0 }
+            return below > 0 ? -min(-d / below, 1) : 0
+        }
+        return (axis(raw.x, center.x, reachMax.x, reachMin.x),
+                axis(raw.y, center.y, reachMax.y, reachMin.y))
+    }
+}
+
+/// What a Joy-Con's buttons and stick are doing right now.
+struct JoyConInput: Equatable {
+    var buttons: JoyConButtons = []
+    /// The stick, -1...1 on each axis, right and up positive, in steps of 0.01.
+    var stickX: Double = 0
+    var stickY: Double = 0
+
+    init() {}
+
+    init(buttons: JoyConButtons, stickX: Double, stickY: Double) {
+        self.buttons = buttons
+        self.stickX = stickX
+        self.stickY = stickY
+    }
+
+    /// Nintendo's default input report (0x07 left, 0x08 right) in the Bluetooth layout (over USB,
+    /// without its report id byte): buttons at 2-3, the stick at 5-7 (ndeadly hid_reports.md).
+    init?(defaultReport p: [UInt8], side: JoyConSide, calibration: StickCalibration) {
+        guard p.count >= 8 else { return nil }
+        switch side {
+        case .left:
+            buttons.add(p[2], [(0x80, .stick), (0x40, .minus), (0x20, .zl), (0x10, .l),
+                               (0x08, .up), (0x04, .left), (0x02, .right), (0x01, .down)])
+            buttons.add(p[3], [(0x80, .sl), (0x40, .sr), (0x01, .capture)])
+        case .right:
+            buttons.add(p[2], [(0x80, .stick), (0x40, .plus), (0x20, .zr), (0x10, .r),
+                               (0x08, .x), (0x04, .y), (0x02, .a), (0x01, .b)])
+            buttons.add(p[3], [(0x80, .sl), (0x40, .sr), (0x10, .c), (0x01, .home)])
+        }
+        setStick(calibration.stick(p, at: 5))
+    }
+
+    /// Input report 0x05 in the Bluetooth layout: buttons at 4-7, the left Joy-Con's stick at
+    /// 0x0A, the right one's at 0x0D. Used only when the default report isn't available.
+    init?(report05 p: [UInt8], side: JoyConSide, calibration: StickCalibration) {
+        guard p.count >= Switch2.minimumReportLength else { return nil }
+        switch side {
+        case .left:
+            buttons.add(p[5], [(0x20, .capture), (0x08, .stick), (0x01, .minus)])
+            buttons.add(p[6], [(0x80, .zl), (0x40, .l), (0x20, .sl), (0x10, .sr),
+                               (0x08, .left), (0x04, .right), (0x02, .up), (0x01, .down)])
+            setStick(calibration.stick(p, at: 0x0A))
+        case .right:
+            buttons.add(p[4], [(0x80, .zr), (0x40, .r), (0x20, .sl), (0x10, .sr),
+                               (0x08, .a), (0x04, .b), (0x02, .x), (0x01, .y)])
+            buttons.add(p[5], [(0x40, .c), (0x10, .home), (0x04, .stick), (0x02, .plus)])
+            setStick(calibration.stick(p, at: 0x0D))
+        }
+    }
+
+    /// Rounds to 0.01 (so a resting stick's jitter doesn't redraw the screen) and treats the
+    /// innermost 5 % as centered.
+    private mutating func setStick(_ stick: (x: Double, y: Double)) {
+        let inDeadZone = stick.x * stick.x + stick.y * stick.y < 0.05 * 0.05
+        stickX = inDeadZone ? 0 : (stick.x * 100).rounded() / 100
+        stickY = inDeadZone ? 0 : (stick.y * 100).rounded() / 100
+    }
+}
+
 /// What the monitor reads from a Joy-Con link, over Bluetooth (JoyConLink) or USB
 /// (USBJoyConLink, Mac only).
 @MainActor
@@ -204,4 +371,6 @@ protocol JoyConReadings: AnyObject {
     /// Reports are arriving.
     var isStreaming: Bool { get }
     var power: PowerFilter { get }
+    /// The buttons and stick, as of the latest report.
+    var input: JoyConInput { get }
 }

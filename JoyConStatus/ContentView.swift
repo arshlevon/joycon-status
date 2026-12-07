@@ -99,8 +99,8 @@ struct ContentView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 layout {
-                    JoyConCard(status: monitor.left)
-                    JoyConCard(status: monitor.right)
+                    JoyConCard(status: monitor.left, monitor: monitor)
+                    JoyConCard(status: monitor.right, monitor: monitor)
                 }
                 Text("Each Joy-Con reports its battery level in 10 steps, so the level is shown to the nearest 10%.")
                     .font(.footnote)

@@ -1,11 +1,11 @@
 // One connected Switch 2 controller: GATT discovery, the command handshake, the keep-alive and
 // the input reports. A port of the Switch 2 driver in -=S=- (Blender for iPad), split out so that
-// several controllers (both Joy-Cons) can be connected at once. -=S=-'s stick calibration reads are
-// left out: this app only reads the battery fields. Unlike -=S=- it subscribes to Nintendo's default
-// input report (0x07/0x08), which has the Joy-Con's own battery level, instead of report 0x05:
-// a Joy-Con streams one report characteristic at a time, and enabling the second one stops the
-// first (seen on 2026-12-04). The voltage, which only 0x05 has, is asked for every 30 s with
-// command 0x0B/0x03.
+// several controllers (both Joy-Cons) can be connected at once. Unlike -=S=- it subscribes to
+// Nintendo's default input report (0x07/0x08), which has the Joy-Con's own battery level next to
+// its buttons and stick, instead of report 0x05: a Joy-Con streams one report characteristic at a
+// time, and enabling the second one stops the first (seen on 2026-12-04). The voltage, which only
+// 0x05 has, is asked for every 30 s with command 0x0B/0x03. The stick calibration is read at
+// connect, as in -=S=-.
 //
 // Everything runs on the main queue (the central manager is created with queue nil).
 
@@ -26,6 +26,9 @@ final class JoyConLink: NSObject {
     private(set) var isStreaming = false
     private(set) var lastReportTime: TimeInterval = 0
     private(set) var power = PowerFilter()
+    private(set) var input = JoyConInput()
+    private let side: JoyConSide?
+    private var calibration = StickCalibration()
 
     private var handshakeStarted = false
     private var failed = false
@@ -64,6 +67,7 @@ final class JoyConLink: NSObject {
     init(peripheral: CBPeripheral, model: Switch2.Model) {
         self.peripheral = peripheral
         self.model = model
+        side = JoyConSide(model: model)
         super.init()
     }
 
@@ -145,10 +149,43 @@ final class JoyConLink: NSObject {
              reply: reply)
     }
 
-    /// Player LEDs, the feature mask, then input reports (-=S=-'s order, without calibration).
+    /// Stick calibration, player LEDs, the feature mask, then input reports (-=S=-'s order).
     private func runHandshake() {
-        sendPlayerLEDs { [weak self] _ in
-            self?.enableFeaturesThenInput()
+        readCalibration { [weak self] in
+            self?.sendPlayerLEDs { [weak self] _ in
+                self?.enableFeaturesThenInput()
+            }
+        }
+    }
+
+    /// The user calibration if set, else the factory one, else the defaults (as in -=S=-).
+    private func readCalibration(then: @escaping () -> Void) {
+        readCalibrationBlock(at: Switch2.userStickCalibration) { [weak self] user in
+            guard let self else { return }
+            if let user {
+                self.calibration = user
+                NSLog("Joy-Con Status: %@ stick calibration (user)", self.model.name)
+                then()
+                return
+            }
+            self.readCalibrationBlock(at: Switch2.factoryStickCalibration) { [weak self] factory in
+                guard let self else { return }
+                if let factory { self.calibration = factory }
+                NSLog("Joy-Con Status: %@ stick calibration (%@)", self.model.name,
+                      factory != nil ? "factory" : "defaults")
+                then()
+            }
+        }
+    }
+
+    private func readCalibrationBlock(at address: UInt32,
+                                      reply: @escaping (StickCalibration?) -> Void)
+    {
+        let length = Switch2.stickCalibrationLength
+        send(Switch2.cmdMemory, sub: Switch2.subMemoryRead,
+             payload: Switch2.memoryReadPayload(address, length: length)) { data in
+            let block = data.flatMap { Switch2.memoryReadData([UInt8]($0), length: length) }
+            reply(block.flatMap { StickCalibration(block: $0) })
         }
     }
 
@@ -277,6 +314,11 @@ final class JoyConLink: NSObject {
             NSLog("Joy-Con Status: %@ power info 0x%02x", model.name, raw)
         }
         power.add(powerInfo: raw)
+        if let side, let new = JoyConInput(defaultReport: [UInt8](data), side: side,
+                                           calibration: calibration)
+        {
+            input = new
+        }
         onUpdate?()
     }
 
@@ -289,6 +331,12 @@ final class JoyConLink: NSObject {
         count05 += 1
         if let inputReport { switchTestReport(on: inputReport) }
         power.add(report: data, at: now)
+        // The buttons come from here only when the default report isn't streaming.
+        if statusReport?.isNotifying != true, let side,
+           let new = JoyConInput(report05: [UInt8](data), side: side, calibration: calibration)
+        {
+            input = new
+        }
         onUpdate?()
     }
 }
